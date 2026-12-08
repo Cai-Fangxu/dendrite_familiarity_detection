@@ -6,16 +6,16 @@
 
 **Core design (updated after implementation discussion):** Train normally to time \(t\), freeze \(W_t\), choose real patterns learned at different ages \(\tau\), and generate many independent hypothetical **multistep forks** starting from that *same* \(W_t\). Each fork evolves sequentially for a configurable \(\ell\) updates. Compare its rescaled endpoint moments with numerical Gaussian expectations evaluated at the initial frozen state. These finite-duration estimates can differ from local R4/R8 coefficients; compare \(\ell=10\) and \(20\) to inspect this bias. Setting \(\ell=1\) recovers the original one-step protocol.
 
-**Implemented entry points:** [`run_fig1.py`](../../theory_check/run_fig1.py), [`fig1_config.example.json`](../../theory_check/fig1_config.example.json), and [`plot_coefficients.py`](../../plot_scripts/theory_fig1/plot_coefficients.py). Fill the required learning parameters in a copy of the example JSON; `null` is deliberately not a default learning parameter. Rules can override `nd` and `n` separately or be explicitly disabled with `enabled: false`. Initial architecture: \(N_d=100,n=10,N_s=600\). Eligibility is derived as \(L=\Phi^{-1}(1-n/N_d)\). The original five entries use leading-angle unit-sphere rotations; the optional `*_decay` entries reuse the legacy weight-decay updates (see §6). Variable-target amplitudes are signed. Fixed defaults are **50,000 forks and 10 updates per fork**, configurable in JSON or with `--forks` / `--fork-steps`. Age zero is immediately after learning.
+**Implemented entry points:** [`run_fig1.py`](../../theory_check/fig1/run.py), [`fig1_config.example.json`](../../theory_check/fig1/config.example.json), and [`plot_coefficients.py`](../../plot_scripts/theory_fig1/plot_coefficients.py). Fill the required learning parameters in a copy of the example JSON; `null` is deliberately not a default learning parameter. Rules can override `nd` and `n` separately or be explicitly disabled with `enabled: false`. Initial architecture: \(N_d=100,n=10,N_s=600\). Eligibility is derived as \(L=\Phi^{-1}(1-n/N_d)\). The original five entries use leading-angle unit-sphere rotations; the optional `*_decay` entries reuse the legacy weight-decay updates (see §6). Variable-target amplitudes are signed. Fixed defaults are **50,000 forks and 10 updates per fork**, configurable in JSON or with `--forks` / `--fork-steps`. Age zero is immediately after learning.
 
 Each invocation runs **one input condition**: set `"condition": "independent"` or `"condition": "shared"`. Use a separate configuration for each condition to choose its learning parameters independently. `stages` is a flat list for that condition, for example `[6000]` for independent inputs or `[600, 3000, 12000]` for shared inputs. The former `conditions` list and condition-keyed stage dictionaries are no longer accepted. Saved runs from both conditions can still be passed together to the plotting script, including when their learning parameters differ.
 
 `"seeds": [0, 1, 2]` selects three independent training replicates per enabled rule: different initial weights, training histories, and fork streams. These are RNG seed identifiers, not training stages or fork counts. Three is a configurable default for assessing variation between trained states, not a theoretical requirement; use `"seeds": [0]` for a single replicate. The fixed number of forks applies separately to each seed and snapshot. Within a condition/architecture, matching seeds pair the random streams across rules. `sampling.theory_seed` separately controls numerical Gaussian integration.
 
 ```bash
-python theory_check/run_fig1.py --config /path/to/fig1_config.json --validate-only
-python theory_check/run_fig1.py --config /path/to/fig1_config.json
-python theory_check/run_fig1.py --config /path/to/fig1_config.json --fork-steps 20
+python theory_check/fig1/run.py --config /path/to/fig1_config.json --validate-only
+python theory_check/fig1/run.py --config /path/to/fig1_config.json
+python theory_check/fig1/run.py --config /path/to/fig1_config.json --fork-steps 20
 python plot_scripts/theory_fig1/plot_coefficients.py /path/to/fig1_run_10 /path/to/fig1_run_20
 ```
 
@@ -173,7 +173,7 @@ A common black dashed identity line \(y=x\) is a **reference**, not a learning r
 - A record of \(R_t=N_d^{-1}\sum_{rs}(Q_t)_{rs}\), off-diagonal rms \(Q_t\), and \(\operatorname{rank}(Q_t)\) by stage, to show what states were actually tested.
 - Optional finite-\(N_s\) reference markers, particularly if the leading diffusion limit disagrees with measured coefficients.
 
-This is a list of diagnostic **result plots**, not a fixed manuscript panel layout. Nothing beyond Figure 1 is defined yet.
+This is a list of diagnostic **result plots**, not a fixed manuscript panel layout. Figure 2 is specified below.
 
 ## 4. Statistical precision: conditional drift is the expensive observable
 
@@ -276,7 +276,7 @@ Q_{rs}(t)=\mathbf w_r(t)^\top\mathbf w_s(t),\qquad Q_{rr}=1.
 **Figure 2 questions, in this order:**
 
 1. **Determinism first:** If multiple training runs start from the *exact same* weight matrix but use independent input-pattern sequences, how much do their individual \(Q_{rs}\) trajectories differ?
-2. **Evolution equation second:** Does the measured finite-window change in each selected \(Q_{rs}\) agree with the right-hand side of R7, computed through **independent numerical Gaussian sampling** at the actual simulated Gram matrix?
+2. **Evolution equation second:** Does the conditional mean change in each selected \(Q_{rs}\), measured using many independent forks from one frozen state, agree with R7 evaluated through **independent numerical Gaussian sampling at that same starting state**?
 
 There will be **no plots of \(R\), average pairwise correlations, or other collective order parameters**, and **no numerical integration of R6**. Figure layout in a manuscript is not a design constraint. The main output is interpretable numerical results.
 
@@ -286,7 +286,7 @@ There will be **no plots of \(R\), average pairwise correlations, or other colle
 - \(t\): number of learned input patterns. Figure 2 does not select or analyze old memory patterns, so there is no pattern-age variable.
 - \(s=t/N_s\): the **theoretical evolution time** for R6/R7. In Figure 1, \(\tau\) denotes old-pattern age and \(\xi\) denotes additional-learning time; Figure 2 uses \(s\) to avoid overloading either.
 - \(W_t^{(k)}\), \(Q_t^{(k)}\): trained weights and Gram matrix for training-sequence replicate \(k\), with **identical \(W_0\)** across all replicates \(k\) within a rule and architecture. Different learning rules should also use the same starting \(W_0\) when possible.
-- \(L\): separation in *actual learned-pattern steps* between time points used to estimate the derivative; choose **tens of steps**, rather than adjacent steps. Do not confuse this \(L\) with the eligibility threshold \(L_{\rm elig}=b-\lambda\) in Figure 1.
+- \(\ell\): hypothetical updates per fork, distinct from the ordinary training stage \(t\) and the eligibility threshold. The initial comparison uses \(\ell=1,10,20\). Each fork starts from the same frozen weights at stage \(t\).
 - \(a_r(\mathbf u)\): actual angular-update amplitude for the chosen unit-norm rule, with \(u_r=\mathbf w_r^\top\mathbf x\) and \(\Delta\theta_r=a_r(\mathbf u)/\sqrt{N_s}\).
 
 At any actual Gram matrix \(Q\), draw fresh Gaussian activation samples \(\mathbf u\sim\mathcal N(0,Q)\) and calculate, **without training or fitting**, the R5 moments
@@ -344,66 +344,136 @@ S_{rs}(t)=\sqrt{\frac{1}{K-1}\sum_{k=1}^K\left(Q_{rs}^{(k)}(t)-\overline Q_{rs}(
 
 A small \(S_{rs}(t)\) relative to the actual drift of \(Q_{rs}\) supports approximate determinism at that architecture. **Finite \(N_s\) does not imply exactly identical paths**, and the theoretical deterministic statement is a large-\(N_s\) limit at fixed \(N_d\). The comparison can therefore show approximate concentration without requiring zero variance. Do not infer a particular finite-size scaling law from a single supported architecture.
 
-## F2.3. Experiment B — Measured versus theoretical local evolution (**second results**)
+## F2.3. Experiment B — Conditional local evolution from frozen-state forks
 
-**Empirical derivative over tens of steps**
+The earlier single-trajectory finite-window comparison is replaced by repeated
+fork measurements, improving precision without changing Experiment A.
 
-For each replicate \(k\), selected pair \((r,s)\), and interval \([t,t+L]\), estimate
+**Freeze, fork, and measure**
+
+For each training replicate \(k\), save the actual weights \(W_t^{(k)}\) at
+prespecified stages, including \(t=0\) if desired. For each fork length \(\ell\),
+start \(K_{\rm fork}\) independent continuations from exactly these weights.
+Within a fork, weights evolve sequentially for \(\ell\) shared-Gaussian updates.
+Reset to the original frozen weights before each new fork. Forks do not modify
+the ordinary training trajectory, and all selected pairs use the same fork paths.
+
+For selected pair \((r,s)\), estimate
 
 \[
 \boxed{
-\widehat G_{rs}^{(k)}(t;L)
-=\frac{N_s}{L}\left[Q_{rs}^{(k)}(t+L)-Q_{rs}^{(k)}(t)\right].
+\widehat G_{rs}^{(k)}(t;\ell)
+=\frac{N_s}{\ell K_{\rm fork}}
+\sum_{j=1}^{K_{\rm fork}}
+\left[Q_{rs}^{(k,j)}(t+\ell)-Q_{rs}^{(k)}(t)\right].
 } \tag{F2.2}
 \]
 
-A practical **initial choice is \(L=50\)** learning steps, with **\(L=20\)** as a finite-window sensitivity check. These are **measurement-window choices**, not model or learning-rule hyperparameters. They can be changed if the resulting noise or interval bias warrants it. Prefer nonoverlapping derivative windows for statistical error calculations; overlapping windows can still be plotted but their estimates are correlated.
+Define each individual rescaled fork increment as
+\(Y_j=(N_s/\ell)[Q_{rs}^{(k,j)}(t+\ell)-Q_{rs}^{(k)}(t)]\).
+Its sample standard deviation uses \(K_{\rm fork}-1\) in the denominator; the
+conditional measurement SE is
+\(\operatorname{SD}(Y_j)/\sqrt{K_{\rm fork}}\).
+Do not use variation between ordinary training trajectories as the uncertainty
+of this fixed-state fork estimate.
 
-**Numerical theory at the same trained state**
+**Theory at the shared starting state**
 
-- For each actual replicate separately, use the **midpoint** Gram matrix \(Q^{(k)}_{t+L/2}\) (if \(L\) even) to evaluate \(G_{rs}^{\rm th}=G_{rs}(Q^{(k)}_{t+L/2})\) through R5/R7 using fresh Gaussian samples. This approximates the interval-averaged theoretical rate without integrating R6.
-- For odd \(L\), use the nearest recorded midpoint, or average predictions from two symmetrically placed snapshots; record the convention.
-- If finite-window bias is visible, sample \(G_{rs}(Q)\) at several **actual intermediate simulation snapshots** and average using a prespecified quadrature rule (e.g. trapezoid or midpoint). **This is numerical averaging along an observed simulation interval, not numerical integration of the self-consistent R6 ODE.**
-- Do **not** replace \(Q^{(k)}\) by a mean matrix across training replicates before evaluating \(G\): R7 is nonlinear in \(Q\). Likewise, avoid averaging \(Q\) over distant training steps.
-- The primary model uses exact unit-norm updates. Legacy decay rules may only be included in this direct R7 test if their **separately derived non-spherical overlap equation** is used. Otherwise they are out of scope for Figure 2, even if enabled in Figure 1.
+Evaluate R5/R7 separately at each actual \(Q_t^{(k)}\), using independent Gaussian
+integration. Compare the fork mean with \(G_{rs}(Q_t^{(k)})\). Every fork at this
+checkpoint starts from that same matrix; fork midpoints and endpoints have
+different matrices and are not used for the local theoretical prediction.
+One starting-state prediction is reused for all fork lengths.
 
-**Plot B — direct R7 test**
+The one-step estimate is the cleanest local test, subject to finite-\(N_s\)
+corrections. For longer forks, the estimator measures an interval-averaged rate.
+Its comparison with starting-state R7 therefore includes finite-duration bias.
+Compare \(\ell=1,10,20\); increasing fork counts reduces sampling error, but does
+not remove this bias. There is no fitted correction or ODE integration.
 
-- **X-axis:** \(G_{rs}(Q^{(k)}_{t+L/2})\), or the prespecified intermediate-snapshot average.
-- **Y-axis:** \(\widehat G_{rs}^{(k)}(t;L)\).
-- **Black dashed reference:** \(y=x\), with **no fitted shift, vertical scale, or time rescaling**.
-- **Rules:** all enabled spherical rules on the **same axes**, with colors reused from Figure 1. A marker style may distinguish chosen \((r,s)\) pairs, and opacity may indicate individual time windows; **colors are not reassigned to pairs or times**.
-- Include multiple training intervals to span early, middle, and later states. Avoid selecting only time windows with an evidently favorable comparison.
-- Because pointwise finite differences may be noisy, also show one transparent, uncertainty-bearing summary per pair and interval or group of nearby intervals. Compute the replicate-averaged empirical slope and the replicate-averaged **individually evaluated** theoretical slope separately:
+**Plot B**
 
-\[
-\overline {\widehat G}_{rs}(t;L)=\frac1K\sum_k\widehat G_{rs}^{(k)}(t;L),\qquad
-\overline G^{\rm th}_{rs}(t;L)=\frac1K\sum_kG_{rs}(Q^{(k)}_{t+L/2}).
-\]
+- X: \(G_{rs}(Q_t^{(k)})\).
+- Y: the conditional fork mean \(\widehat G_{rs}^{(k)}(t;\ell)\).
+- Each individual point identifies a rule, ordinary-training seed, frozen
+  stage, pair, and fork length. Show conditional fork SE vertically and independent
+  Gaussian integration SE horizontally.
+- Select exactly one saved fork length with the plotting option `--fork-steps`.
+  Use a separate panel for each enabled spherical rule with common axis limits.
+  Point colors represent the frozen starting stages \(t\), with a shared stage
+  legend and the same color mapping across rules. Pair identities use distinct
+  markers. Retain the black dashed \(y=x\) reference without fitting.
+- Optionally show a separate pair-panel figure for each rule, with the same limits
+  and stage colors. Figure 2A's trajectory plot retains its rule colors.
+- Summaries average the separately measured/predicted values across the \(R\)
+  ordinary-training states at the same stage/pair/length. Their conditional
+  errors propagate as \(\sqrt{\sum_k \mathrm{SE}_k^2}/R\), separately for forks
+  and Gaussian integration. Save between-state variation separately. Never
+  substitute \(G(\overline Q)\) for the average of \(G(Q^{(k)})\), and never pool
+  stages, pairs, or fork lengths as independent training replicates.
 
-Do not substitute \(G(\overline Q)\) for the last expression. Compute replicate-level uncertainty of the empirical mean and independent Gaussian-sampling uncertainty of the theoretical coefficient; do not treat multiple windows from the same training run as independent replicates.
-
-**Optional readability plot:** if combined scatter is too dense, add a **small plot per selected pair** with exactly the same axes and the same rule colors, plus the black \(y=x\) reference. This is only a breakdown of the R7 comparison, **not** an additional observable or figure proposal.
-
-**Interpretation of disagreements**
-
-- **Wide trajectory spread but matching average drift:** finite-\(N_s\) noise is still visible, while the mean local R7 evolution may be correct.
-- **Tight replicate trajectories but systematic deviation from R7:** the dynamics may be reproducible while the proposed large-\(N_s\) coefficient is biased (or the simulated update does not match the theoretical one).
-- **Window dependence (\(L=20\) versus \(50\)):** likely a mixture of finite-window bias and statistical error; compare midpoint and intermediate-snapshot theory before modifying the theory.
-- **Theory Monte Carlo error comparable to derivative signal:** increase *independent Gaussian samples only*; do not smooth or calibrate the predicted right-hand side to agree with the simulation.
+The theory is a conditional mean; individual continuations can fluctuate widely
+around it. Increasing independent forks directly improves this local test.
+Systematic dependence on fork length indicates possible finite-duration bias;
+residual disagreement at one step can motivate checking finite-\(N_s\) effects.
 
 ## F2.4. Execution conditions, outputs, and sequencing
 
-**Keep the same user-selected learning parameters and supported architecture policy as Figure 1.** No new grid search, no inferred optimum, and no retuning across training stages. Each learning rule has its own supplied fixed parameters, and the selection of trained time checkpoints is prespecified. The experiment is **fully shared inputs only** because R6/R7 close in the ordinary Gram matrix in that case; with partially shared axonal supports, additional restricted-overlap quantities are needed.
+Keep the supplied fixed spherical-rule parameters and supported architecture
+policy from Figure 1. No hyperparameter search or retuning is performed.
+Fully shared inputs are required; legacy decay rules are excluded.
 
-Suggested saved outputs (one run directory for each user-specified architecture/condition and immutable parameter configuration):
+Save the exact common random initialization, pair identities, ordinary
+trajectories, and actual frozen starting weights for every training replicate.
+Save trajectory mean/sample SD separately from conditional fork mean/SE.
+For each frozen state, retain R5 moments, R7 mean/MC SE, initial selected
+overlaps, fork counts, fork lengths, seeds, and stage identities.
 
-- **Initialization:** the exact shared \(W_0\), chosen pair indices, initial \(Q_{rs}(0)\), implementation and all rule parameters.
-- **Training:** weights or sufficient per-checkpoint state for each independent training-sequence seed, plus selected pair trajectories \(Q_{rs}^{(k)}(t)\), common checkpoint times, and seeds.
-- **Determinism:** \(\overline Q_{rs}(t)\), \(S_{rs}(t)\), number of training replicates, and trajectory plots.
-- **R7 test:** window start/end/midpoint, \(L\), empirical slope, Gaussian-theory slope from the **individual midpoint \(Q\)**, independent numerical-integration Monte Carlo error, and replicate mean/SE.
-- **Provenance:** fixed training inputs distribution, \(N_d,N_s\), code revision, numerical precision, Gaussian-sampling count/seed, and the chosen colors/plot filters.
+The run order is: initialize once; train independent ordinary sequences and
+record trajectories plus starting checkpoints; inspect Experiment A; evaluate
+independent forks and starting-state Gaussian theory for Experiment B; compare
+fork lengths. Completed conditional fork estimates are cached separately from
+the Gaussian integration, so increasing theory sample counts need not rerun
+forks or ordinary training.
 
-**Run order:** (1) set and save the single common \(W_0\) and selected pairs; (2) generate the independent learning sequences, recording pairwise trajectories; (3) inspect trajectory concentration (Experiment A); (4) use the **same saved training runs** to compute finite-window slopes and numerical R5/R7 estimates (Experiment B); (5) compare \(L=20\) and \(50\) before adding further conditions. No second training simulation is needed for the local derivative test if the necessary checkpoints are saved.
+Record numerical precision, software/device and Git state, input distribution,
+all configuration and stream seeds, completion markers, and plot settings.
+Raw fork paths are discarded after their sufficient statistics are accumulated.
 
-**Out of scope for Figure 2:** any plot of \(R\) or another collective order parameter; numerical integration of R6; memory-age, familiarity response or capacity panels; a new architecture or hyperparameter sweep; any figure beyond Figures 1 and 2.
+**Out of scope:** collective order parameters such as \(R\), numerical
+integration of R6, memory-age/familiarity/capacity panels, new architecture or
+hyperparameter sweeps, and figures beyond Figures 1 and 2.
+
+## F2.5. Implemented workflow and selected defaults
+
+Entry points: [run_fig2.py](../../theory_check/fig2/run.py),
+[fig2_config.example.json](../../theory_check/fig2/config.example.json), and
+[plot_overlaps.py](../../plot_scripts/theory_fig2/plot_overlaps.py).
+The [usage guide](../../plot_scripts/theory_fig2/README.md) describes configuration,
+storage, statistical conventions, analysis reuse, and plot options.
+
+The example retains the supplied n-WTA and variable-target parameters, 20
+ordinary-training replicates, 7,000 training steps, and recording every 10 steps.
+Initial weights are Gaussian and row-normalized, shared exactly across replicates
+and compatible rules. The stages setting selects frozen starting checkpoints:
+0, 50, 100, 200, 500, 1000, 2000, 4000, and 6000.
+
+Sampling defaults are 50,000 independent forks per state and length, fork lengths
+1, 10, and 20, batches of 32 evolving forks, and 100,000 independent Gaussian
+samples per frozen state. The fork count is separate from the training-replicate
+count. Forks use separate streams from training and Gaussian integration.
+
+The pairs setting accepts a list of zero-based distinct off-diagonal pairs.
+If omitted or null, six uniformly random pairs are selected before training
+(or all available pairs when fewer exist). Their identities remain fixed across
+replicates and rules at the same architecture.
+
+Data are saved under /media/fangxu/T7/dendritic_computation/theory_fig2 in new
+timestamped directories. The train phase saves ordinary trajectories and frozen
+starting weights; the default phase also performs forks and theory. An analysis
+of an existing run reuses saved weights and matching completed fork measurements.
+New analyses are stored separately. Plotting selects the latest complete analysis
+unless an explicit analysis directory is supplied.
+
+The old window/midpoint configuration and data format are not supported.
+See the usage guide for commands and fork/theory sampling overrides.

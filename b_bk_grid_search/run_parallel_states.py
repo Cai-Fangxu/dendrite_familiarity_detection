@@ -8,6 +8,7 @@ sys.path.insert(0, '..')
 
 import os
 import gc
+import argparse
 import numpy as np
 import jax
 import jax.numpy as jnp
@@ -16,6 +17,22 @@ from lib import neurons, input_gen, driver, utils
 
 tmp_data_folder = "../tmp_data/"
 n_repeat = 6
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--capacity-metric", choices=("quantile", "snr"), default="quantile",
+                    help="Capacity measure; default: the existing 1%%/99%% quantile crossings.")
+parser.add_argument("--snr-threshold", type=float, default=1.0,
+                    help="Positive SNR crossing threshold (default: 1).")
+args = parser.parse_args()
+if not np.isfinite(args.snr_threshold) or args.snr_threshold <= 0:
+    parser.error("--snr-threshold must be finite and positive")
+
+# Retain the rule-specific folder under both legacy and SNR output roots.
+output_root = tmp_data_folder
+if args.capacity_metric == "snr":
+    output_root = os.path.join(tmp_data_folder, "capacity_snr", f"threshold_{args.snr_threshold!r}")
+output_root = os.path.join(output_root, "int_variable_n_min1")
+print(f"Capacity metric: {args.capacity_metric}; output: {output_root}", flush=True)
 
 bs_size = 9
 b_spacing = 0.15
@@ -62,14 +79,17 @@ for line_idx in range(n_lines):
         print(repeat_idx+1, end='    ', flush=True)
         my_driver.run(
             n_init_steps=10000,
-            n_steps_phase1=3000,
+            n_steps_phase1=6000, # 3000 for the quantile metric, 6000 for the SNR metric
             n_steps_phase2=20000,
             n_steps_phase3=10000,
             test_every_phase3=50,
             bs=None   # the argument is not used in this driver
         )  # no need to re-initialize for different repeats
 
-        capas = utils.capacity_numba(my_driver.transient_record, my_driver.steady_record)  # (bs_size,)
+        capas = utils.capacity(
+            my_driver.transient_record, my_driver.steady_record,
+            metric=args.capacity_metric, snr_threshold=args.snr_threshold,
+        )  # (bs_size,)
         capa_list[:, repeat_idx] = capas
 
     tmp_data = np.zeros((bs_size, 3 + n_repeat))  # (bs_size, 3+n_repeat)
@@ -77,9 +97,9 @@ for line_idx in range(n_lines):
     tmp_data[:, 1] = bk
     tmp_data[:, 2] = betas
     tmp_data[:, 3:] = capa_list
-    folder_path = f"{tmp_data_folder}/int_variable_n_min1/nd{nd}_ns{ns}/"
+    folder_path = os.path.join(output_root, f"nd{nd}_ns{ns}")
     os.makedirs(folder_path, exist_ok=True)
-    with open(f"{folder_path}n{n}.csv", 'a') as f:
+    with open(os.path.join(folder_path, f"n{n}.csv"), 'a') as f:
         np.savetxt(f, tmp_data, delimiter=',', fmt=['%.3f', '%.3f', '%.6f']+['%.2f' for _ in range(n_repeat)])
 
 

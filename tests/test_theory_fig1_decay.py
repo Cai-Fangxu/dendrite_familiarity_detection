@@ -11,10 +11,10 @@ import numpy as np
 
 from lib.neurons import (HyperDynConfig1, State1, Neuron_Decay_NonInt,
                          Neuron_Decay_Int, Neuron_Decay_Int_Variable_n_min1)
-from theory_check.spherical import (Rule, initialize_weights, legacy_neuron,
+from theory_check.common.spherical import (Rule, initialize_weights, legacy_neuron,
                                     target_terms, update_weights)
-from theory_check.statistics import theory_moments
-from theory_check.run_fig1 import resolve_config, run_experiment
+from theory_check.fig1.statistics import theory_moments
+from theory_check.fig1.run import resolve_config, run_experiment
 from plot_scripts.theory_fig1.plot_coefficients import load_runs
 
 
@@ -81,7 +81,7 @@ class DecayTests(unittest.TestCase):
             np.testing.assert_allclose(result["selection_probability"], 1)
             self.assertTrue(np.all(np.abs(result["C"]-q) <= 6*result["C_se"] + 1e-12))
             error = np.abs(result["A"] + 1.7*m)
-            from theory_check.statistics import batch_se
+            from theory_check.fig1.statistics import batch_se
             self.assertTrue(np.all(error <= 6*batch_se(result["batch_A"], result["counts"]) + 1e-12))
 
     def test_beta_is_explicit_and_not_accepted_for_spherical_rules(self):

@@ -18,7 +18,17 @@ These observations come from source inspection, not an executed regression suite
 
 Most runner rebuild conditions are `nd != old_nd or n != old_n`. They do not check `ns`. If adjacent rows change `ns` while preserving `nd/n`, the existing neuron and generator retain their earlier shapes even though the new output folder uses the new `ns` label. The common fixed-total-synapse lists avoid this particular mismatch, but a new scan need not.
 
-The noisy runners also change correlation and noise settings at fixed row-index boundaries. Those changes take effect on the actual objects only if the rebuild condition fires at that boundary. Row ordering is therefore part of the experiment configuration, and rearranging a parameter table can alter the conditions.
+The legacy `b_bk_grid_search_noisy/run_noiseScan.py` changes correlation settings
+at fixed row-index boundaries. Those changes take effect on the actual objects
+only if the rebuild condition fires at that boundary. Row ordering is therefore
+part of that experiment's configuration. The simplified noisy `run.py` now uses
+one fixed noise type, level, and correlation setting per invocation and rebuilds
+when any of `nd`, `ns`, or `n` changes. It also accepts a single-row parameter table.
+
+The former batched noisy `run.py` had the same boundary issue for both noise and
+correlation. It nevertheless reset weights and ran warm-up for each parameter
+row: stale generator/driver settings, rather than skipped row-level warm-up,
+were the problem. The six repeats within a row continue the existing weights.
 
 Correlated-input connectivity is generated only when its generator is constructed. `re_init` replaces the simulation RNG and state but does not rebuild connectivity. A row's seed alone is consequently insufficient to reconstruct the connectivity if that row reused an earlier generator. Parameter row order and object-rebuild history matter.
 

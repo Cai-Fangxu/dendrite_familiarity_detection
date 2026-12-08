@@ -88,38 +88,42 @@ def load_source(source, settings, total_synapses=None):
     return load_summary(source, total_synapses)
 
 
-def initial_grid(grids, settings):
+def initial_grid(grids, settings, *, b_offset=0.0, bk_offset=0.0):
     """Choose one best source point per grid, then center a new bk neighborhood.
 
     Ties prefer the largest b, including plateaus at a fixed bk. If capacity
     and b both tie across bk values, the smaller bk wins deterministically.
     Centers are clamped and rounded onto the new, zero-anchored lattice,
-    matching the notebook's initialization branch.
+    matching the notebook's initialization branch. Global offsets are then
+    added without clamping or snapping again, translating the entire grid.
     """
+    if not all(math.isfinite(value) for value in (b_offset, bk_offset)):
+        raise ValueError("b_offset and bk_offset must be finite")
     reports = []
     for key, points in sorted(grids.items()):
         if not points:
             raise ValueError(f"{key}: empty grid")
         best = min(points, key=lambda p: (-p["capacity"], -p["b"], p["bk"]))
-        report = {**asdict(key), "source_best": best, "proposals": []}
+        report = {**asdict(key), "source_best": best, "proposals": [],
+                  "offsets": {"b": b_offset, "bk": bk_offset}}
         if best["capacity"] == 0:
             warnings.warn(f"{key}: all capacities are zero; skipping initial grid", stacklevel=2)
             report["status"] = "skipped_all_zero"
         else:
             center_index = round(max(0.0, best["b"]) / settings.b_spacing)
             bk_index = round(best["bk"] / settings.bk_spacing)
-            b_center = round(center_index * settings.b_spacing, 12)
+            b_center = round(center_index * settings.b_spacing + b_offset, 12)
             report.update(
                 status="initialized",
                 b_center=b_center,
-                bk_center=round(bk_index * settings.bk_spacing, 12),
-                b_min=round((center_index - settings.b_size // 2) * settings.b_spacing, 12),
-                b_max=round((center_index + settings.b_size // 2) * settings.b_spacing, 12),
+                bk_center=round(bk_index * settings.bk_spacing + bk_offset, 12),
+                b_min=round((center_index - settings.b_size // 2) * settings.b_spacing + b_offset, 12),
+                b_max=round((center_index + settings.b_size // 2) * settings.b_spacing + b_offset, 12),
             )
             for offset in range(-(settings.bk_size // 2), settings.bk_size // 2 + 1):
                 report["proposals"].append({
                     "b_center": b_center,
-                    "bk": round((bk_index + offset) * settings.bk_spacing, 12),
+                    "bk": round((bk_index + offset) * settings.bk_spacing + bk_offset, 12),
                 })
         reports.append(report)
     return reports
@@ -157,6 +161,10 @@ def main(argv=None):
     parser.add_argument("--total-synapses", type=int, help="Required for summaries without ns")
     parser.add_argument("--b-spacing", type=float, default=0.15)
     parser.add_argument("--bk-spacing", type=float, default=0.25)
+    parser.add_argument("--b-offset", type=float, default=0.0,
+                        help="Global b shift after center snapping (default: 0; no re-clamping)")
+    parser.add_argument("--bk-offset", type=float, default=0.0,
+                        help="Global bk shift after center snapping (default: 0)")
     parser.add_argument("--b-size", type=int, default=9, help="Scan width used to report the b range")
     parser.add_argument("--bk-size", type=int, default=5, help="Odd number of bk rows around the optimum")
     parser.add_argument("--n-trials", type=int, default=6, help="Capacity columns in each raw row")
@@ -176,7 +184,7 @@ def main(argv=None):
         if source.is_dir() and output in {p.resolve() for p in source.glob("nd*_ns*/n*.csv")}:
             raise ValueError("Output must not overwrite a source result file")
         grids = load_source(args.source, settings, args.total_synapses)
-        reports = initial_grid(grids, settings)
+        reports = initial_grid(grids, settings, b_offset=args.b_offset, bk_offset=args.bk_offset)
         for report in reports:
             label = f"nd={report['nd']} ns={report['ns']} n={report['n']}"
             if report["status"] == "skipped_all_zero":

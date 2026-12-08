@@ -1,8 +1,8 @@
 """Run Figure 1 frozen-state experiments from an explicit JSON configuration.
 
-Edit theory_check/fig1_config.example.json, then run from any working directory:
-    python theory_check/run_fig1.py --config /path/to/config.json --validate-only
-    python theory_check/run_fig1.py --config /path/to/config.json
+Edit theory_check/fig1/config.example.json, then run from any working directory:
+    python theory_check/fig1/run.py --config /path/to/config.json --validate-only
+    python theory_check/fig1/run.py --config /path/to/config.json
 
 Learning parameters are never imported from grid searches. Output is written to
 a new run directory beneath /media/fangxu/T7/dendritic_computation by default.
@@ -22,7 +22,7 @@ import subprocess
 import sys
 import time
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -30,11 +30,15 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from theory_check.spherical import (
-    RULE_NAMES, SUPPORTED_ND, Rule, fork_batch, indexed_key, overlaps, pattern,
+from theory_check.common.config import (
+    positive_integer, resolve_condition, resolve_dtype, resolve_rules, validate_indices,
+)
+from theory_check.common.runtime import stream_key, write_json
+from theory_check.common.spherical import (
+    RULE_NAMES, fork_batch, indexed_key, overlaps, pattern,
     train_segment, initialize_weights,
 )
-from theory_check.statistics import (
+from theory_check.fig1.statistics import (
     Moments, balanced_sizes, batch_se, choose_pairs, theory_moments,
 )
 
@@ -45,13 +49,6 @@ DEFAULT_SAMPLING = dict(
     theory_samples=100000, theory_batch_size=4096, theory_seed=1729,
     train_chunk_steps=256, max_pairs=30,
 )
-
-
-def positive_integer(value, name, minimum=1):
-    """Reject booleans and fractional counts rather than silently truncating."""
-    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
-        raise ValueError(f"{name} must be an integer >= {minimum}")
-    return value
 
 
 def resolve_config(raw):
@@ -75,21 +72,12 @@ def resolve_config(raw):
         raise ValueError("Use >= 2 uncertainty_groups, with >= 2 samples per group in forks and theory")
     if sampling["forks"] >= 2**32 or sampling["theory_seed"] >= 2**32:
         raise ValueError("Fork counts and theory_seed must fit uint32 stream indices")
-    condition = raw.get("condition")
-    if not isinstance(condition, str) or condition not in ("independent", "shared"):
-        raise ValueError('Specify exactly one condition: "independent" or "shared"')
+    condition = resolve_condition(raw)
     stages = raw.get("stages", [6000] if condition == "independent" else [600, 3000, 12000])
     ages = raw.get("ages", [0, 10, 100, 300, 500])
     seeds = raw.get("seeds", [0, 1, 2])
     for name, values in (("ages", ages), ("seeds", seeds)):
-        if not isinstance(values, list) or not values:
-            raise ValueError(f"{name} must be a nonempty list")
-        for value in values:
-            positive_integer(value, name, 0)
-            if value >= 2**32:
-                raise ValueError(f"{name} must fit uint32 stream indices")
-        if len(set(values)) != len(values):
-            raise ValueError(f"{name} must be unique")
+        validate_indices(values, name)
     if not isinstance(stages, list) or not stages:
         raise ValueError("stages must be a nonempty list for the selected condition")
     for t in stages:
@@ -98,76 +86,13 @@ def resolve_config(raw):
             raise ValueError("Each stage must fit uint32")
     if stages != sorted(set(stages)):
         raise ValueError("stages must be increasing and unique")
-    dtype = raw.get("dtype", "float64")
-    if dtype not in ("float32", "float64"):
-        raise ValueError("dtype must be float32 or float64")
-    rules, missing, names = [], [], set()
-    if not isinstance(raw.get("rules", []), list):
-        raise ValueError("rules must be a list of JSON objects")
-    for item in raw.get("rules", []):
-        if not isinstance(item, dict) or not isinstance(item.get("enabled", True), bool):
-            raise ValueError("Each rule must be an object with optional boolean enabled")
-        if not item.get("enabled", True):
-            continue
-        unknown = set(item) - {"name", "enabled", "nd", "n", "b", "kappa", "eta", "beta_select", "beta_decay"}
-        if unknown:
-            raise ValueError(f"Unknown rule fields: {sorted(unknown)}")
-        name = item.get("name")
-        if not isinstance(name, str) or name not in RULE_NAMES or name in names:
-            raise ValueError(f"Unknown or duplicate rule name: {name}")
-        names.add(name)
-        nd = positive_integer(item.get("nd", raw.get("nd", 100)), "nd")
-        if nd not in SUPPORTED_ND:
-            raise ValueError(f"Unsupported nd={nd}")
-        n = item.get("n", raw.get("n", 10))
-        if isinstance(n, bool) or not isinstance(n, (float, int)) or not np.isfinite(n) or not 0 < n <= nd:
-            raise ValueError(f"{name}: n must be in (0, nd]")
-        if name in ("nwta", "nwta_decay") and n != int(n):
-            raise ValueError("nwta requires integer n")
-        required = ("eta", "beta_select") if name.startswith("softmax") else ("b", "kappa")
-        if name.endswith("_decay"):
-            required += ("beta_decay",)
-        params = {}
-        for key in required:
-            value = item.get(key)
-            if value is None:
-                missing.append(f"{name}.{key}")
-            elif isinstance(value, bool) or not isinstance(value, (float, int)) or not np.isfinite(value):
-                raise ValueError(f"{name}.{key} must be finite")
-            else:
-                params[key] = float(value)
-        if "eta" in params and params["eta"] <= 0:
-            raise ValueError("eta must be positive")
-        if "beta_select" in params and params["beta_select"] < 0:
-            raise ValueError("beta_select must be nonnegative")
-        if "kappa" in params and params["kappa"] < 0:
-            raise ValueError("kappa must be nonnegative")
-        unused = set(item) & ({"b", "kappa", "eta", "beta_select", "beta_decay"} - set(required))
-        if any(item[key] is not None for key in unused):
-            raise ValueError(f"{name}: unused learning parameters {sorted(unused)}")
-        rules.append(Rule(name, nd, 60000 // nd, n=n, **params))
-    if not rules:
-        raise ValueError("Enable at least one rule with explicit learning parameters")
-    if missing:
-        raise ValueError("Supply fixed learning parameters: " + ", ".join(missing))
+    dtype = resolve_dtype(raw)
+    rules = resolve_rules(raw)
     resolved = dict(sampling=sampling, condition=condition, stages=stages,
                     ages=sorted(ages), seeds=seeds, dtype=dtype,
                     output_root=str(raw.get("output_root", DEFAULT_OUTPUT)),
                     rules=[asdict(rule) for rule in rules])
     return resolved, rules
-
-
-def write_json(path, value):
-    """Write readable, standards-compliant run metadata."""
-    Path(path).write_text(json.dumps(value, indent=2, allow_nan=False) + "\n")
-
-
-def stream_key(seed, nd, condition, stream):
-    """Use paired streams across rules, independent streams across purposes."""
-    key = jax.random.PRNGKey(seed)
-    for value in (nd, 0 if condition == "independent" else 1, stream):
-        key = indexed_key(key, value)
-    return key
 
 
 def measure_forks(w, old, key, rule, condition, sampling):

@@ -54,6 +54,114 @@ If no downward crossing occurs, the return value is zero. That can mean response
 
 The estimator uses order statistics rather than interpolated percentiles. Some plotting notebooks use NumPy percentile functions for visualization, which can produce slightly different displayed quantiles.
 
+### Optional SNR capacity
+
+`utils.capacity(..., metric="quantile")` preserves the existing estimator and is
+the default. Select `metric="snr", snr_threshold=1.0` to use
+
+$$\mathrm{SNR}(t)=\frac{\mu_F(t)-\mu_U}{\sqrt{\sigma_F^2(t)+\sigma_U^2}}.$$
+
+Familiar moments are calculated across probe patterns at each age and scan;
+unfamiliar moments pool all retained steady-state times and probes for that
+scan. Variances use `ddof=0`, with float64 accumulation. The existing washout
+protocol supplies the unfamiliar baseline; no driver or learning updates change.
+
+`utils.snr_curve(transient_record, steady_record)` returns an `(age, scan)` array.
+`utils.capacity_from_snr(snr, threshold=1.0)` allows threshold changes without
+recomputing moments or rerunning the simulation. The threshold must be finite
+and positive. Both capacity metrics average the ages immediately preceding all
+downward crossings, treating equality as above threshold. They return zero
+when there is no downward crossing, including when memory outlasts the recorded
+window. If both variances vanish, unequal means give signed infinite SNR and
+equal means give zero; no noise epsilon is added.
+
+[b_bk_grid_search/run.py](../b_bk_grid_search/run.py) and
+[run_parallel_states.py](../b_bk_grid_search/run_parallel_states.py) expose the
+new metric. Launch from their directory using each runner's existing parameter
+table (seven columns for `run.py`; `nd, ns, bk, bias_center, n, seed, *betas`
+for `run_parallel_states.py`, with one beta per parallel state):
+
+```bash
+cd b_bk_grid_search
+python run.py                                      # existing quantile capacity
+python run.py --capacity-metric snr                # SNR threshold 1
+python run.py --capacity-metric snr --snr-threshold 2
+python run_parallel_states.py --capacity-metric snr --snr-threshold 2.576
+```
+
+Quantile results retain their existing locations. For `run.py`, SNR results are appended to
+`tmp_data/capacity_snr/threshold_1.0/nd{nd}_ns{ns}/n{n}.csv` (with the chosen
+threshold in the directory name). The CSV columns remain
+`b, bk, beta, capacity_0, ..., capacity_5`. Input tables, simulation schedules,
+learning-rule selection, and continued-weight repeats are unchanged. The fixed-noise
+runner also supports SNR as described below; other runners still use the original estimator.
+
+`run_parallel_states.py` retains its `int_variable_n_min1` subdirectory under
+both output roots. Its quantile results go to
+`tmp_data/int_variable_n_min1/nd{nd}_ns{ns}/n{n}.csv`; with SNR threshold 2.576,
+results go to
+`tmp_data/capacity_snr/threshold_2.576/int_variable_n_min1/nd{nd}_ns{ns}/n{n}.csv`.
+This keeps parallel variable-target results separate from the `run.py` results.
+Both runners default to quantile capacity and an editable SNR threshold of 1.
+
+[test_capacity.ipynb](../test_capacity.ipynb) runs a single independently
+initialized trial for n-WTA, non-interacting, or variable-target learning
+(`Neuron_Decay_Int_Variable_n_min1`). It supports independent or shared-axon
+inputs and plots both neural response and SNR against age. It reports both
+capacities, identifies no-crossing cases, and allows metric/threshold changes
+using the existing recordings. It evaluates one `b` per trial, so the variable
+target uses the same `b` for learning and readout. Parameter examples are not
+optimized or calibrated. Sufficient warm-up and washout remain assumptions to
+check for each experiment.
+
+Focused checks, including small notebook executions for all three rules and
+both input types, run from the repository root with an environment containing
+JAX, Flax, NumPy, Numba, and Matplotlib:
+
+```bash
+JAX_PLATFORMS=cpu MPLBACKEND=Agg python -B -m unittest discover -s tests -p test_capacity.py -v
+```
+
+### One fixed recall-noise condition
+
+[b_bk_grid_search_noisy/run.py](../b_bk_grid_search_noisy/run.py) uses the same
+seven-column input table and scans 13 readout thresholds at spacing 0.15. Each
+invocation fixes the noise type, noise level, and input correlation for every
+row. There are no row-index batches and no soma-noise option.
+
+```bash
+cd b_bk_grid_search_noisy
+python run.py --noise-type synaptic --noise-level 0.2 --capacity-metric snr --snr-threshold 2.576
+python run.py --noise-type dendritic --noise-level 0.25 --coeff 4 --capacity-metric snr --snr-threshold 2.576
+```
+
+Defaults are dendritic noise 0.25, independent inputs (omit `--coeff`), quantile
+capacity, and SNR threshold 1. `--coeff` takes a finite shared-axon pool ratio
+at least 1. Noise level must be finite and nonnegative; zero is supported.
+The existing noise definitions are retained: synaptic noise enters before ReLU;
+dendritic noise enters active dendrites after ReLU and is not rectified again.
+Both affect recall only. Learning and all four simulation phases are unchanged.
+
+Quantile outputs use
+`tmp_data/noisy/{noise_type}/noise_{level}/coeff_{coeff}/nd{nd}_ns{ns}/n{n}.csv`.
+SNR outputs prepend `capacity_snr/threshold_{threshold}/` after `tmp_data/`.
+For example, the second command writes beneath
+`tmp_data/capacity_snr/threshold_2.576/noisy/dendritic/noise_0.25/coeff_4.0/`.
+Independent input uses `coeff_infty`. The CSV remains
+`b, bk, beta, capacity_0, ..., capacity_5`; historical combined dendrite/soma
+output folders are not reused.
+
+The runner resets weights and performs 10,000 warm-up updates at each parameter
+row, then retains weights between the six repeats. Phase lengths remain
+3,000/20,000/10,000, with 1,000 probes and steady sampling every 50 updates.
+Thus only 2,000 ages are retained; edit the recording length for longer-lived
+memories. Driver objects are reused only when `nd`, `ns`, and `n` match;
+correlated connectivity remains fixed while its generator is reused.
+Warm-up and washout sufficiency are experimental assumptions, not guarantees.
+
+The separate `run_noiseScan.py` is unchanged and still uses its legacy batches.
+Focused runner and small noisy-simulation checks are in `tests/test_noisy_capacity.py`.
+
 ## Exporting maximum points from an existing grid
 
 Use [export_grid_search_max_points.py](../common_data_processing/export_grid_search_max_points.py)
@@ -98,12 +206,23 @@ Defaults and options should match the intended runner:
 | `--bk-size` | `5` | Number of fixed-bk scan rows per configuration; use `1` for just the center. |
 | `--bk-spacing` | `0.25` | Spacing between bk rows and rounding lattice for the bk center. |
 | `--b-spacing` | `0.15` | Rounding lattice for the b center and assumed spacing within each runner scan. |
+| `--b-offset` | `0` | Global shift of all b centers and scan ranges, applied after center snapping. |
+| `--bk-offset` | `0` | Global shift of all bk centers and proposed bk rows, applied after center snapping. |
 | `--b-size` | `9` | Number of b values assumed when reporting the scan range; does not change the number of output rows or configure the runner. |
 | `--n-trials` | `6` | Expected capacity columns per raw-result row. |
 
 With defaults, each selected point produces five bk rows at offsets `-0.50, -0.25, 0, 0.25, 0.50` from the rounded bk center. All five share a b center, which the runner expands into nine b values. Both scan sizes must be positive odd integers.
 
 Exact capacity ties prefer the largest b, including plateaus at fixed bk; ties in both capacity and b prefer the smaller bk. All-zero grids warn and are skipped, while `n=1` is included. The selected b center is clipped to be nonnegative, then rounded to the nearest multiple of b spacing; bk is similarly rounded to its spacing. Rounding uses ties-to-even on a lattice anchored at zero, so an optimum from an offset source grid may move. Individual b values can still be negative near a zero center. The report preserves both the source optimum and the resulting scan centers.
+
+Optional `--b-offset` and `--bk-offset` values translate these centers and the
+entire proposed grid **after** the usual clipping and snapping. No second
+clipping or snapping is applied: negative centers and shifts that are not
+multiples of the grid spacing are allowed. For example, add
+`--b-offset 0.15 --bk-offset -0.5` to move every b center up by 0.15 and every
+bk center down by 0.5. Both offsets default to zero, must be finite, and are
+recorded in each grid's `offsets` field in the JSON report. Dry-run previews
+and CSV output both show the shifted grid; source optima remain unchanged.
 
 The output is input for the Mathematica preparation step below, not a runner parameter table: it contains neither beta nor seeds. For standard n-WTA and variable-slope runs, use [weight_decay_gs_calculator.nb](../lib/Mathematica_notebooks/weight_decay_gs_calculator.nb), verify its input/output paths, and prepare the seven-column runner table `nd, ns, bk, b_center, n, beta, seed`. The notebook exports `tmp_data/params_list_tmp2.csv`; inspect it before placing it at the runner's expected `tmp_data/params_list_tmp.csv`. Configure and launch the [variable-slope runner](variable_slope.md) or other matching runner, keeping new simulation outputs in `tmp_data/` until manually promoting completed results to `data/`.
 

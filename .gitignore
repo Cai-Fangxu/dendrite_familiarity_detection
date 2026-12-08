@@ -10,3 +10,4 @@ figures/
 *.svg
 *.pyc
 notes/main.tex
+tmp_markdown_files/

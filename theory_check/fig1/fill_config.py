@@ -1,7 +1,7 @@
 """Fill enabled Fig. 1 rules from capacity summaries, using only the stdlib.
 
 Edit SOURCE_DIRS below, then run from any working directory:
-    python theory_check/fill_fig1_config.py --config theory_check/fig1_config.example.json
+    python theory_check/fig1/fill_config.py --config theory_check/fig1/config.example.json
 
 The default output is <config-stem>.filled.json; use --in-place to replace the
 input. Each mapped folder is searched recursively for max_points_df.csv, so map
@@ -18,7 +18,7 @@ from pathlib import Path
 import tempfile
 
 
-ROOT_DIR = Path(__file__).resolve().parents[1]
+ROOT_DIR = Path(__file__).resolve().parents[2]
 CALIBRATION_FILE = ROOT_DIR / "tmp_data" / "softmax_calibrations.json"
 
 # Replace None with a folder or a max_points_df.csv path. Relative paths are

@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from theory_check.spherical import amplitudes, target_terms
+from theory_check.common.spherical import amplitudes, target_terms
 
 
 class Moments:

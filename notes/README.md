@@ -51,3 +51,12 @@ The root [README](../README.md) gives a useful short introduction. These notes a
 [Softmax learning rules and simulations](softmax.md) documents unit-norm learning, independent restarts, direct beta_select grids, and optional target-n calibration.
 
 [Softmax single-trial notebook](../test_softmax.ipynb) provides editable parameters and a neural-response-versus-age visualization.
+
+[Original-rule capacity notebook](../test_capacity.ipynb) compares quantile and
+SNR capacity with response-versus-age and SNR-versus-age plots. The
+[SNR workflow](simulation_workflow.md#optional-snr-capacity) documents the metric,
+threshold options in `b_bk_grid_search/run.py` and `run_parallel_states.py`,
+and separate result paths.
+
+[Theory-check experiments](../theory_check/README.md) links the shared notation
+and the Figure 1/2 protocols, equations, recorded data, and execution instructions.

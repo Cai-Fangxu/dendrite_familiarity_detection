@@ -11,9 +11,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from theory_check.run_fig1 import resolve_config, run_experiment, point_rows
-from theory_check.spherical import Rule, amplitudes, fork_batch, indexed_key, overlaps, pattern, rotate, train_segment
-from theory_check.statistics import Moments, batch_se, choose_pairs, gram_factor, theory_moments
+from theory_check.fig1.run import resolve_config, run_experiment, point_rows
+from theory_check.common.spherical import Rule, amplitudes, fork_batch, indexed_key, overlaps, pattern, rotate, train_segment
+from theory_check.fig1.statistics import Moments, batch_se, choose_pairs, gram_factor, theory_moments
 from plot_scripts.theory_fig1.plot_coefficients import load_runs
 
 
@@ -260,9 +260,9 @@ class TheoryFigureTests(unittest.TestCase):
             "ages": [2, 5], "seeds": [0],
             "rules": [{"name": "softmax_int", "eta": 0.8, "beta_select": 0.2}]})
         with tempfile.TemporaryDirectory() as tmp, \
-                patch("theory_check.run_fig1.train_segment") as train, \
-                patch("theory_check.run_fig1.theory_moments") as theory, \
-                patch("theory_check.run_fig1.measure_forks") as forks:
+                patch("theory_check.fig1.run.train_segment") as train, \
+                patch("theory_check.fig1.run.theory_moments") as theory, \
+                patch("theory_check.fig1.run.measure_forks") as forks:
             run_experiment(config, rules, Path(tmp))
             train.assert_not_called()
             theory.assert_not_called()

@@ -7,8 +7,8 @@ set -euo pipefail
 repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 python_bin="${PYTHON:-python}"
 
-for config in fig1_config.example_max_corr.json fig1_config.example.json; do
+for config in config.example_max_corr.json config.example.json; do
     printf '\nRunning Figure 1: %s\n' "$config"
-    "$python_bin" "$repo_dir/theory_check/run_fig1.py" \
-        --config "$repo_dir/theory_check/$config" "$@"
+    "$python_bin" "$repo_dir/theory_check/fig1/run.py" \
+        --config "$repo_dir/theory_check/fig1/$config" "$@"
 done

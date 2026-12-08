@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from theory_check.fill_fig1_config import fill_config, main
+from theory_check.fig1.fill_config import fill_config, main
 
 
 class FillConfigTests(unittest.TestCase):
@@ -108,7 +108,7 @@ class FillConfigTests(unittest.TestCase):
         original = json.dumps(self.config)
         config_path.write_text(original)
         output = self.root / "experiment.filled.json"
-        with patch("theory_check.fill_fig1_config.SOURCE_DIRS", {"independent": {"nwta": source}}):
+        with patch("theory_check.fig1.fill_config.SOURCE_DIRS", {"independent": {"nwta": source}}):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(main(["--config", str(config_path), "--dry-run"]), 0)
                 self.assertFalse(output.exists())

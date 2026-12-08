@@ -54,6 +54,30 @@ class InitializationTests(unittest.TestCase):
         self.assertEqual(reports[0]["status"], "skipped_all_zero")
         self.assertEqual(reports[0]["proposals"], [])
 
+    def test_global_offsets_translate_all_grids_after_snapping(self):
+        grids = {
+            GridKey(10, 100, 1): [point(-0.4, 3.1, 100)],
+            GridKey(10, 200, 2): [point(1.31, 3.4, 200)],
+        }
+        original = initial_grid(grids, Settings())
+        shifted = initial_grid(grids, Settings(), b_offset=-0.07, bk_offset=0.13)
+        for before, after in zip(original, shifted):
+            self.assertEqual(after["source_best"], before["source_best"])
+            self.assertEqual(after["offsets"], {"b": -0.07, "bk": 0.13})
+            for name in ("b_center", "b_min", "b_max"):
+                self.assertAlmostEqual(after[name], before[name] - 0.07)
+            self.assertAlmostEqual(after["bk_center"], before["bk_center"] + 0.13)
+            for left, right in zip(before["proposals"], after["proposals"]):
+                self.assertAlmostEqual(right["b_center"], left["b_center"] - 0.07)
+                self.assertAlmostEqual(right["bk"], left["bk"] + 0.13)
+        self.assertEqual(shifted[0]["b_center"], -0.07)
+
+    def test_offsets_must_be_finite(self):
+        for name in ("b_offset", "bk_offset"):
+            for value in (float("nan"), float("inf"), -float("inf")):
+                with self.subTest(name=name, value=value), self.assertRaisesRegex(ValueError, "finite"):
+                    initial_grid({}, Settings(), **{name: value})
+
     def test_geometry_groups_remain_separate(self):
         grids = {
             GridKey(10, 100, 1): [point(1.2, 3, 100)],
@@ -125,6 +149,27 @@ class SourceAndOutputTests(unittest.TestCase):
         self.assertEqual(rows[-1], ["1.2", "3.5", "1", "10", "100"])
         report = json.loads(output.with_suffix(".report.json").read_text())
         self.assertEqual(report["grids"][0]["source_best"]["capacity"], 100)
+
+    def test_cli_offsets_appear_in_preview_csv_and_report(self):
+        self.summary.write_text("nd,ns,n,b,bk,capacity\n10,100,1,1.31,3.4,100\n")
+        output = self.root / "shifted.csv"
+        args = [str(self.summary), "--output", str(output),
+                "--b-offset", "0.1", "--bk-offset", "-0.2"]
+        preview = io.StringIO()
+        with redirect_stdout(preview):
+            main(args + ["--dry-run"])
+        self.assertIn("b_center=1.45", preview.getvalue())
+        self.assertFalse(output.exists())
+        with redirect_stdout(io.StringIO()):
+            main(args)
+        with output.open() as handle:
+            rows = list(csv.reader(handle))
+        self.assertEqual(rows[0], ["1.45", "2.8", "1", "10", "100"])
+        self.assertEqual(rows[-1], ["1.45", "3.8", "1", "10", "100"])
+        report = json.loads(output.with_suffix(".report.json").read_text())["grids"][0]
+        self.assertEqual(report["offsets"], {"b": 0.1, "bk": -0.2})
+        self.assertEqual(report["source_best"]["b"], 1.31)
+        self.assertEqual(report["bk_center"], 3.3)
 
     def test_empty_initialization_clears_old_candidates(self):
         self.summary.write_text("nd,ns,n,b,bk,capacity\n10,100,1,1.2,3,0\n")
